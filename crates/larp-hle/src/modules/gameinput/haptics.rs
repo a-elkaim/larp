@@ -127,6 +127,38 @@ const ROUTE_REWRITE_NEXT: usize = 0x4de_67b8;
 const ROUTE6_BRANCH: usize = 0x4de_6bc0;
 const ROUTE6_BRANCH_BYTES: [u8; 6] = [0x0f, 0x84, 0xf6, 0x03, 0x00, 0x00];
 const NOP6: [u8; 6] = [0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00];
+/// The police radio on the pad speaker (`LARP_DS_POLICE_RADIO`, F10). On
+/// PS5 the police radio emitter (Xbox `0xb99f80`; owned by a ped or a
+/// vehicle, and heard by the player on foot or in the vehicle) makes its
+/// frontend sound (mix group `ScannerFE`) with effect route 6 when the pad
+/// speaker is there and the option is on; the Xbox build makes the same
+/// sound with the default route. Where the Xbox stores that sound's mix group
+/// in its start parameters (`mov word [r12+0x382], ax`, the `ScannerFE` id),
+/// a stub of ours does the same and, while the pad speaker plays and the
+/// option is on, also puts 6 in their route byte (`+0x394`), as the PS5 does.
+/// Route 6 then goes to the `Pad` group, as the phone does. The positional
+/// sound (`ScannerPos`) stays in the world, as on PS5.
+const RADIO_GROUP_STORE: usize = 0xb9_a3bd;
+const RADIO_GROUP_STORE_BYTES: [u8; 9] = [0x66, 0x41, 0x89, 0x84, 0x24, 0x82, 0x03, 0x00, 0x00];
+const RADIO_GROUP_STORE_NEXT: usize = RADIO_GROUP_STORE + RADIO_GROUP_STORE_BYTES.len();
+/// `mov byte [r12+0x394], 6`: the start parameters' route byte.
+const RADIO_ROUTE_STORE: [u8; 9] = [0x41, 0xc6, 0x84, 0x24, 0x94, 0x03, 0x00, 0x00, 0x06];
+/// The emitter's update (`fn(emitter, _, owner_is_player: u32, _: u32)`),
+/// hooked so that a change of the option restarts a playing radio sound on
+/// the new route, as the PS5 does (`0x1910cc` there): the title's own stop
+/// (as at `0xb9a142`: the handle at `emitter+0x18`, then `stop(sound, 1,
+/// 0x7585d45d)`), after which the update makes the sound again.
+const RADIO_UPDATE: usize = 0xb9_9f80;
+const RADIO_UPDATE_PROLOGUE: [u8; 19] = [
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0x08,
+    0x04, 0x00, 0x00,
+];
+const RADIO_SOUND_B: usize = 0x18;
+const SOUND_OF_HANDLE: usize = 0x4da_31b0;
+const SOUND_OF_HANDLE_PROLOGUE: [u8; 5] = [0x44, 0x0f, 0xb6, 0x41, 0x06];
+const SOUND_STOP: usize = 0x95_19a0;
+const SOUND_STOP_PROLOGUE: [u8; 6] = [0x41, 0x56, 0x56, 0x57, 0x55, 0x53];
+const SOUND_STOP_HASH: u32 = 0x7585_d45d;
 /// The `Pad` group's channels.
 const PAD_CHANNELS: u32 = 2;
 
@@ -166,6 +198,18 @@ static PAD_DESCRIBED: AtomicBool = AtomicBool::new(false);
 static ROUTED: AtomicU32 = AtomicU32::new(0);
 /// The u32 in our page the route rewrite's stub loads (0: not hooked).
 static ROUTE_SLOT: AtomicUsize = AtomicUsize::new(0);
+/// Whether the police radio is asked for, and the u32 in our page the radio
+/// stub tests: 1 while it is and the pad speaker plays, else 0.
+static RADIO: AtomicBool = AtomicBool::new(true);
+static RADIO_SLOT: AtomicUsize = AtomicUsize::new(0);
+/// Bumped whenever [`radio_on`] changes; each emitter restarts its radio
+/// sound once per value (`RADIO_SEEN`: emitter -> the value it saw).
+static RADIO_GEN: AtomicU32 = AtomicU32::new(0);
+static RADIO_WAS_ON: AtomicBool = AtomicBool::new(false);
+static RADIO_SEEN: Mutex<Vec<(usize, u32)>> = Mutex::new(Vec::new());
+/// The hooked update's trampoline, and the title's base (0: not hooked).
+static RADIO_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+static RADIO_BASE: AtomicUsize = AtomicUsize::new(0);
 /// Speaker gain, as f32 bits (linear; 0x3f80_0000 is 1.0).
 static SPK_GAIN: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
@@ -522,6 +566,110 @@ fn refresh_route_six() {
         // title's mixer only reads it.
         unsafe { (*(slot as *const AtomicU32)).store(route_six(), Ordering::Relaxed) };
     }
+    let slot = RADIO_SLOT.load(Ordering::Acquire);
+    if slot != 0 {
+        // SAFETY: as above.
+        unsafe { (*(slot as *const AtomicU32)).store(u32::from(radio_on()), Ordering::Relaxed) };
+    }
+    let on = radio_on();
+    if RADIO_WAS_ON.swap(on, Ordering::Relaxed) != on {
+        RADIO_GEN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether `emitter` has to restart its radio sound for generation `generation`,
+/// noting that it has. Keeps at most 64 emitters (the oldest go first).
+fn radio_needs_restart(seen: &mut Vec<(usize, u32)>, emitter: usize, generation: u32) -> bool {
+    if generation == 0 {
+        return false;
+    }
+    if let Some(entry) = seen.iter_mut().find(|(e, _)| *e == emitter) {
+        if entry.1 == generation {
+            return false;
+        }
+        entry.1 = generation;
+        return true;
+    }
+    if seen.len() >= 64 {
+        seen.remove(0);
+    }
+    seen.push((emitter, generation));
+    true
+}
+
+/// The emitter's update, ours: restarts its radio sound if the option (or
+/// the speaker) changed since it last ran, then runs the title's.
+extern "system" fn radio_update(emitter: usize, a: usize, b: usize, c: usize) -> usize {
+    let generation = RADIO_GEN.load(Ordering::Relaxed);
+    let restart = emitter != 0
+        && radio_needs_restart(
+            &mut RADIO_SEEN.lock().unwrap_or_else(|e| e.into_inner()),
+            emitter,
+            generation,
+        );
+    let base = RADIO_BASE.load(Ordering::Acquire);
+    if restart && base != 0 {
+        // SAFETY: the title's own handle lookup and stop, called as the
+        // emitter's update calls them, on the thread running the update.
+        unsafe {
+            let sound_of: extern "system" fn(usize) -> usize =
+                std::mem::transmute(base + SOUND_OF_HANDLE);
+            let stop: extern "system" fn(usize, u8, u32) = std::mem::transmute(base + SOUND_STOP);
+            let sound = sound_of(emitter + RADIO_SOUND_B);
+            if sound != 0 {
+                stop(sound, 1, SOUND_STOP_HASH);
+                tracing::info!(
+                    emitter = format_args!("{emitter:#x}"),
+                    "haptics: police radio restarted on its new route"
+                );
+            }
+        }
+    }
+    // SAFETY: the trampoline to the title's update (set before the hook).
+    let original: extern "system" fn(usize, usize, usize, usize) -> usize =
+        unsafe { std::mem::transmute(RADIO_ORIGINAL.load(Ordering::Acquire)) };
+    original(emitter, a, b, c)
+}
+
+/// Whether the police radio's sound is made on route 6 now.
+fn radio_on() -> bool {
+    RADIO.load(Ordering::Relaxed) && speaker_live()
+}
+
+/// `LARP_DS_POLICE_RADIO` / the F10 row: on unless `0`/`off`/`false`/`no`.
+fn parse_radio(raw: &str) -> bool {
+    let v = raw.trim();
+    !(v == "0"
+        || v.eq_ignore_ascii_case("off")
+        || v.eq_ignore_ascii_case("false")
+        || v.eq_ignore_ascii_case("no"))
+}
+
+/// Turns the police radio on the pad speaker on or off (F10, at once). The
+/// radio's sound takes the new route the next time the title makes it.
+pub(super) fn set_police_radio(on: &str) {
+    RADIO.store(parse_radio(on), Ordering::Relaxed);
+    refresh_route_six();
+}
+
+/// The radio stub, at `at`: the store it replaces, then the route store if
+/// the u32 at `flag` is set, then a jump to `back`.
+fn radio_stub(at: usize, flag: usize, back: usize) -> Option<[u8; 44]> {
+    let disp = i32::try_from(flag as i64 - (at + 19) as i64).ok()?;
+    let mut c = [0u8; 44];
+    // 0: mov word [r12+0x382], ax
+    c[0..9].copy_from_slice(&RADIO_GROUP_STORE_BYTES);
+    // 9: test dword ptr [rip+flag], 1; 19: je 30
+    c[9..11].copy_from_slice(&[0xf7, 0x05]);
+    c[11..15].copy_from_slice(&disp.to_le_bytes());
+    c[15..19].copy_from_slice(&1u32.to_le_bytes());
+    c[19..21].copy_from_slice(&[0x74, 30 - 21]);
+    // 21: mov byte [r12+0x394], 6
+    c[21..30].copy_from_slice(&RADIO_ROUTE_STORE);
+    // 30: jmp [rip+0]; dq back
+    c[30..32].copy_from_slice(&[0xff, 0x25]);
+    c[36..44].copy_from_slice(&(back as u64).to_le_bytes());
+    Some(c)
 }
 
 /// Route 6 of the title's route switch, in place of its `return 0`: the
@@ -563,6 +711,7 @@ fn start_player() {
             20.0 * f32::from_bits(GAIN.load(Ordering::Relaxed)).log10()
         ),
         speaker = SPEAKER.load(Ordering::Relaxed),
+        police_radio = RADIO.load(Ordering::Relaxed),
         log = LOG.load(Ordering::Relaxed),
         "haptics: PadHaptics goes to the DualSense's actuators, the Pad group (route 6) to its speaker (LARP_DS_HAPTICS, LARP_DS_SPEAKER, LARP_HAPTICS_GAIN_DB, LARP_DS_SPEAKER_GAIN_DB, LARP_HAPTICS_LOG)"
     );
@@ -621,6 +770,28 @@ pub(super) fn set_gain_db(db: f32) {
     }
     let linear = 10f32.powf(db.clamp(-24.0, 24.0) / 20.0);
     GAIN.store(linear.to_bits(), Ordering::Relaxed);
+}
+
+/// Turns the pad speaker on or off, live from the F10 menu (`1` or `0`, as
+/// `LARP_DS_SPEAKER`). Off: the speaker's sounds (phone, ...) go to the TV
+/// at their next route lookup, as on the Xbox build, and the speaker plays
+/// nothing; the police radio, which has no sound off the pad, goes quiet.
+pub(super) fn set_speaker(mode: &str) {
+    SPEAKER.store(
+        parse_haptics_setting(Some(mode)) != HapticsSetting::Off,
+        Ordering::Relaxed,
+    );
+    refresh_route_six();
+}
+
+/// Updates the pad speaker's gain live in dB (clamped to `-24..=24` dB):
+/// every sound it plays (phone, police radio, ...).
+pub(super) fn set_speaker_gain_db(db: f32) {
+    if !db.is_finite() {
+        return;
+    }
+    let linear = 10f32.powf(db.clamp(-24.0, 24.0) / 20.0);
+    SPK_GAIN.store(linear.to_bits(), Ordering::Relaxed);
 }
 
 /// Whether the PadHaptics mixer hook is installed (so live toggling is available).
@@ -872,6 +1043,10 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
     if !in_image(PAD_HAPTICS_TAIL, 5)
         || !in_image(ROUTE_REWRITE, ROUTE_REWRITE_BYTES.len())
         || !in_image(ROUTE6_BRANCH, ROUTE6_BRANCH_BYTES.len())
+        || !in_image(RADIO_GROUP_STORE, RADIO_GROUP_STORE_BYTES.len())
+        || !in_image(RADIO_UPDATE, RADIO_UPDATE_PROLOGUE.len())
+        || !in_image(SOUND_OF_HANDLE, SOUND_OF_HANDLE_PROLOGUE.len())
+        || !in_image(SOUND_STOP, SOUND_STOP_PROLOGUE.len())
         || !in_image(REGISTER_GROUP, REGISTER_GROUP_PROLOGUE.len())
         || !in_image(CREATE_GROUP, CREATE_GROUP_PROLOGUE.len())
         || !in_image(entry(ROUTE_HAPTICS), 4)
@@ -891,6 +1066,10 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
     if bytes(PAD_HAPTICS_TAIL, 5) != PAD_HAPTICS_TAIL_BYTES
         || bytes(ROUTE_REWRITE, ROUTE_REWRITE_BYTES.len()) != ROUTE_REWRITE_BYTES
         || bytes(ROUTE6_BRANCH, ROUTE6_BRANCH_BYTES.len()) != ROUTE6_BRANCH_BYTES
+        || bytes(RADIO_GROUP_STORE, RADIO_GROUP_STORE_BYTES.len()) != RADIO_GROUP_STORE_BYTES
+        || bytes(RADIO_UPDATE, RADIO_UPDATE_PROLOGUE.len()) != RADIO_UPDATE_PROLOGUE
+        || bytes(SOUND_OF_HANDLE, SOUND_OF_HANDLE_PROLOGUE.len()) != SOUND_OF_HANDLE_PROLOGUE
+        || bytes(SOUND_STOP, SOUND_STOP_PROLOGUE.len()) != SOUND_STOP_PROLOGUE
         || bytes(REGISTER_GROUP, REGISTER_GROUP_PROLOGUE.len()) != REGISTER_GROUP_PROLOGUE
         || bytes(CREATE_GROUP, CREATE_GROUP_PROLOGUE.len()) != CREATE_GROUP_PROLOGUE
         || !points_at(ROUTE_SPEAKER, ROUTE_NONE_TARGET)
@@ -906,11 +1085,17 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
     let page = page as usize;
     // Two absolute jumps (`jmp [rip+0]; dq target`), 16 bytes apart; then
     // the rewrite's stub (`mov edi, [rip+disp]; jmp [rip+0]; dq next`) and
-    // the u32 it loads.
+    // the u32 it loads; then the radio stub's u32 and the stub.
     let tail_stub = page;
     let route_stub = page + 16;
     let rewrite_stub = page + 32;
     let slot = page + 64;
+    let radio_flag = page + 72;
+    let radio_at = page + 96;
+    // Then the update's trampoline (its prologue, then a jump back) and the
+    // jump to ours.
+    let update_trampoline = page + 160;
+    let update_stub = page + 208;
     let jump = |to: usize| -> [u8; 14] {
         let mut j = [0xff, 0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         j[6..].copy_from_slice(&(to as u64).to_le_bytes());
@@ -922,6 +1107,15 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
         rel(base + ROUTE_TABLE, route_stub),
         rel(base + ROUTE_REWRITE + 5, rewrite_stub),
         rel(rewrite_stub + 6, slot),
+    ) else {
+        return false;
+    };
+    let Some(update_rel) = rel(base + RADIO_UPDATE + 5, update_stub) else {
+        return false;
+    };
+    let (Some(radio), Some(radio_rel)) = (
+        radio_stub(radio_at, radio_flag, base + RADIO_GROUP_STORE_NEXT),
+        rel(base + RADIO_GROUP_STORE + 5, radio_at),
     ) else {
         return false;
     };
@@ -938,8 +1132,37 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
         let on = jump(base + ROUTE_REWRITE_NEXT);
         std::ptr::copy_nonoverlapping(on.as_ptr(), (rewrite_stub + 6) as *mut u8, on.len());
         (*(slot as *const AtomicU32)).store(2, Ordering::Relaxed);
+        std::ptr::copy_nonoverlapping(radio.as_ptr(), radio_at as *mut u8, radio.len());
+        (*(radio_flag as *const AtomicU32)).store(0, Ordering::Relaxed);
+        let prologue = RADIO_UPDATE_PROLOGUE;
+        std::ptr::copy_nonoverlapping(
+            prologue.as_ptr(),
+            update_trampoline as *mut u8,
+            prologue.len(),
+        );
+        let back = jump(base + RADIO_UPDATE + prologue.len());
+        std::ptr::copy_nonoverlapping(
+            back.as_ptr(),
+            (update_trampoline + prologue.len()) as *mut u8,
+            back.len(),
+        );
+        let ours =
+            jump(radio_update as extern "system" fn(usize, usize, usize, usize) -> usize as usize);
+        std::ptr::copy_nonoverlapping(ours.as_ptr(), update_stub as *mut u8, ours.len());
     }
     ROUTE_SLOT.store(slot, Ordering::Release);
+    RADIO_SLOT.store(radio_flag, Ordering::Release);
+    RADIO_ORIGINAL.store(update_trampoline, Ordering::Release);
+    RADIO_BASE.store(base, Ordering::Release);
+    let mut update_jump = [0xe9, 0, 0, 0, 0];
+    update_jump[1..].copy_from_slice(&update_rel.to_le_bytes());
+    RADIO.store(
+        parse_radio(&std::env::var("LARP_DS_POLICE_RADIO").unwrap_or_default()),
+        Ordering::Relaxed,
+    );
+    // `jmp stub` and a 4-byte `nop` over the 9-byte store.
+    let mut radio_jump = [0xe9, 0, 0, 0, 0, 0x0f, 0x1f, 0x40, 0x00];
+    radio_jump[1..5].copy_from_slice(&radio_rel.to_le_bytes());
     let mut tail = [0xe9, 0, 0, 0, 0];
     tail[1..].copy_from_slice(&tail_rel.to_le_bytes());
     // SAFETY: sites checked above, in the mapped image, before the title runs.
@@ -951,6 +1174,8 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
             && write_image(base + entry(ROUTE_SPEAKER), &route_rel.to_le_bytes())
             && write_image(base + ROUTE6_BRANCH, &NOP6)
             && write_image(base + ROUTE_REWRITE, &rewrite)
+            && write_image(base + RADIO_GROUP_STORE, &radio_jump)
+            && write_image(base + RADIO_UPDATE, &update_jump)
     }
 }
 
@@ -1336,6 +1561,9 @@ pub(super) fn install() {
 mod tests {
     use super::*;
 
+    /// The route tests set the same globals: one at a time.
+    static ROUTE_STATE: Mutex<()> = Mutex::new(());
+
     #[test]
     fn ring_keeps_order_and_drops_oldest() {
         let mut r = Ring::new(4);
@@ -1427,7 +1655,181 @@ mod tests {
     }
 
     #[test]
+    fn police_radio_setting_parses() {
+        assert!(parse_radio(""));
+        assert!(parse_radio("1"));
+        assert!(parse_radio(" on "));
+        assert!(!parse_radio("0"));
+        assert!(!parse_radio(" Off"));
+        assert!(!parse_radio("false"));
+    }
+
+    #[test]
+    fn radio_stub_is_laid_out_as_written() {
+        let (at, flag, back) = (0x1_0000_0060usize, 0x1_0000_0048usize, 0x1_40b9_a3c6usize);
+        let c = radio_stub(at, flag, back).unwrap();
+        // The store it replaces, first.
+        assert_eq!(c[..9], RADIO_GROUP_STORE_BYTES);
+        // The test reads the flag.
+        let disp = i32::from_le_bytes(c[11..15].try_into().unwrap()) as i64;
+        assert_eq!(at as i64 + 19 + disp, flag as i64);
+        // `je` skips exactly the route store, to the jump back.
+        assert_eq!((c[19], 21 + c[20] as usize), (0x74, 30));
+        assert_eq!(
+            c[21..30],
+            [0x41, 0xc6, 0x84, 0x24, 0x94, 0x03, 0x00, 0x00, 6]
+        );
+        assert_eq!(c[30..36], [0xff, 0x25, 0, 0, 0, 0]);
+        assert_eq!(
+            u64::from_le_bytes(c[36..44].try_into().unwrap()),
+            back as u64
+        );
+        // The title goes on at `mov rax, [rsi+0x20]`, right after the store.
+        assert_eq!(RADIO_GROUP_STORE_NEXT, 0xb9_a3c6);
+        assert!(radio_stub(0x1_0000_0000, 0x4_0000_0000, back).is_none());
+    }
+
+    #[test]
+    fn live_speaker_gain_is_linear_and_clamped() {
+        let _one = ROUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let gain = || f32::from_bits(SPK_GAIN.load(Ordering::Relaxed));
+        set_speaker_gain_db(-6.0);
+        assert!((gain() - 0.501).abs() < 0.001);
+        set_speaker_gain_db(f32::NAN);
+        assert!((gain() - 0.501).abs() < 0.001, "ignored");
+        set_speaker_gain_db(100.0);
+        assert!((gain() - 15.85).abs() < 0.01, "clamped to +24 dB");
+        set_speaker_gain_db(0.0);
+        assert_eq!(gain(), 1.0);
+    }
+
+    #[test]
+    fn pulling_the_pad_out_sends_its_sounds_back_and_plugging_it_in_brings_them() {
+        let _one = ROUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        RADIO.store(true, Ordering::Relaxed);
+        SPEAKER.store(true, Ordering::Relaxed);
+        PAD_GROUP.store(0x1000, Ordering::Release);
+        PAD_ID.store(23, Ordering::Relaxed);
+        ACTIVE.store(true, Ordering::Release);
+        // Playing on the pad (the player's guard sets this and refreshes).
+        PLAYING.store(true, Ordering::Release);
+        refresh_route_six();
+        assert_eq!(
+            (route_six(), speaker_route(0, 6, 0), radio_on()),
+            (6, 23, true)
+        );
+        // Pulled out: the endpoint fails, the player's guard drops.
+        let generation = RADIO_GEN.load(Ordering::Relaxed);
+        PLAYING.store(false, Ordering::Release);
+        refresh_route_six();
+        assert_eq!(
+            (route_six(), speaker_route(0, 6, 0), radio_on()),
+            (2, 0, false)
+        );
+        assert_ne!(
+            RADIO_GEN.load(Ordering::Relaxed),
+            generation,
+            "a playing radio stops"
+        );
+        // Plugged in again: the player finds the endpoint and plays.
+        let generation = RADIO_GEN.load(Ordering::Relaxed);
+        PLAYING.store(true, Ordering::Release);
+        refresh_route_six();
+        assert_eq!(
+            (route_six(), speaker_route(0, 6, 0), radio_on()),
+            (6, 23, true)
+        );
+        assert_ne!(
+            RADIO_GEN.load(Ordering::Relaxed),
+            generation,
+            "the radio comes back"
+        );
+        PLAYING.store(false, Ordering::Release);
+        PAD_GROUP.store(0, Ordering::Release);
+        ACTIVE.store(false, Ordering::Release);
+        refresh_route_six();
+    }
+
+    #[test]
+    fn turning_the_speaker_off_sends_route_six_to_the_tv() {
+        let _one = ROUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        RADIO.store(true, Ordering::Relaxed);
+        PAD_GROUP.store(0x1000, Ordering::Release);
+        PAD_ID.store(23, Ordering::Relaxed);
+        ACTIVE.store(true, Ordering::Release);
+        PLAYING.store(true, Ordering::Release);
+        set_speaker("1");
+        assert_eq!(
+            (route_six(), speaker_route(0, 6, 0), radio_on()),
+            (6, 23, true)
+        );
+        let generation = RADIO_GEN.load(Ordering::Relaxed);
+        set_speaker("0");
+        assert_eq!(
+            (route_six(), speaker_route(0, 6, 0), radio_on()),
+            (2, 0, false)
+        );
+        assert_ne!(
+            RADIO_GEN.load(Ordering::Relaxed),
+            generation,
+            "the radio restarts, silent"
+        );
+        set_speaker("1");
+        assert_eq!(route_six(), 6);
+        PLAYING.store(false, Ordering::Release);
+        PAD_GROUP.store(0, Ordering::Release);
+        ACTIVE.store(false, Ordering::Release);
+        refresh_route_six();
+    }
+
+    #[test]
+    fn each_emitter_restarts_once_per_change() {
+        let mut seen = Vec::new();
+        assert!(
+            !radio_needs_restart(&mut seen, 0x10, 0),
+            "nothing changed yet"
+        );
+        assert!(radio_needs_restart(&mut seen, 0x10, 1));
+        assert!(!radio_needs_restart(&mut seen, 0x10, 1));
+        assert!(radio_needs_restart(&mut seen, 0x20, 1));
+        assert!(radio_needs_restart(&mut seen, 0x10, 2));
+        assert!(!radio_needs_restart(&mut seen, 0x10, 2));
+        for e in 0..100 {
+            radio_needs_restart(&mut seen, 0x1000 + e, 2);
+        }
+        assert_eq!(seen.len(), 64);
+    }
+
+    #[test]
+    fn police_radio_only_while_the_speaker_plays() {
+        let _one = ROUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        RADIO.store(true, Ordering::Relaxed);
+        PAD_GROUP.store(0x1000, Ordering::Release);
+        ACTIVE.store(true, Ordering::Release);
+        SPEAKER.store(true, Ordering::Relaxed);
+        PLAYING.store(false, Ordering::Release);
+        assert!(!radio_on());
+        PLAYING.store(true, Ordering::Release);
+        assert!(radio_on());
+        refresh_route_six();
+        let generation = RADIO_GEN.load(Ordering::Relaxed);
+        set_police_radio("0");
+        assert!(!radio_on());
+        assert_ne!(
+            RADIO_GEN.load(Ordering::Relaxed),
+            generation,
+            "a change restarts the radio"
+        );
+        set_police_radio("1");
+        assert!(radio_on());
+        PLAYING.store(false, Ordering::Release);
+        PAD_GROUP.store(0, Ordering::Release);
+        ACTIVE.store(false, Ordering::Release);
+    }
+
+    #[test]
     fn route_six_stays_on_the_tv_unless_the_speaker_plays() {
+        let _one = ROUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
         PAD_GROUP.store(0, Ordering::Release);
         PLAYING.store(true, Ordering::Release);
         ACTIVE.store(true, Ordering::Release);
