@@ -68,7 +68,7 @@ Classic PC uses **Mouse4** for left-stick puzzles. Both drag bindings are editab
 2. Edit any key or sensitivity value and restart the game.
 
 ### Showing PC Key-Cap Button Prompts In-Game
-With `LARP_PROMPTS=auto` (the default) key caps are shown when `LARP_CONTROLS=mnk` is set or no controller is connected. To force them anyway (for example with a pad plugged in), set in `Larp\bin\launch.ps1`:
+With `LARP_PROMPTS=auto` (the default) key caps showing your keyboard bindings are shown unless a PlayStation pad is connected or `LARP_CONTROLS=pad` is set. A connected Xbox/XInput pad (including Steam Input or remapper virtual pads) does not switch the prompts to Xbox icons: on an Xbox pad, set `$env:LARP_PROMPTS = 'xbox'` or `$env:LARP_CONTROLS = 'pad'` (or F10 → Controls → Input mode = Gamepad). To force key caps even with a PlayStation pad plugged in, set in `Larp\bin\launch.ps1`:
 ```powershell
 $env:LARP_PROMPTS = 'keys'
 ```
@@ -114,7 +114,7 @@ Without extra files, `larp.exe` reads pads through **XInput**, which only sees X
 4. As with the DualSense, close Steam (Steam Input) and remappers such as DS4Windows / BetterJoy, so the pad isn't seen twice.
 
 Notes:
-- **Button prompts follow the pads** plugged in or unplugged while the game runs, with `LARP_PROMPTS=auto`. A screen already shown (such as the button bar at the bottom of menus) keeps its icons until it is opened again. To force a style, set it in `launch.ps1`: `$env:LARP_PROMPTS = 'xbox'`. Also make sure `LARP_CONTROLS` is not `mnk`.
+- **Button prompts follow a PlayStation pad** plugged in or unplugged while the game runs, with `LARP_PROMPTS=auto`. A screen already shown (such as the button bar at the bottom of menus) keeps its icons until it is opened again. To force a style, set it in `launch.ps1`: `$env:LARP_PROMPTS = 'xbox'`. Also make sure `LARP_CONTROLS` is not `mnk`.
 - **Input starts once pipeline compilation reaches 100 %**, the same as for any pad.
 
 ### Nintendo Layout: Buttons by Printed Letter Instead of Position
