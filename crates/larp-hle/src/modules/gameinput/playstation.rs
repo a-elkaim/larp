@@ -367,6 +367,20 @@ fn lock_triggers(slot: &'static std::sync::Mutex<Triggers>) -> Triggers {
 static LIVE_TRIGGER_INTENSITY: std::sync::atomic::AtomicU8 =
     std::sync::atomic::AtomicU8::new(0xFF);
 
+/// Whether DualSense reports set the motor power level to full
+/// (`LARP_DS_FULL_POWER`, default on). The PS5 does (pad in a PS5 replay:
+/// same as the console); without it the pad keeps its own, lower trigger
+/// power on PC and every trigger effect feels softer than on PS5.
+fn full_power() -> bool {
+    static FULL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        !matches!(
+            larp_core::switch::word("LARP_DS_FULL_POWER", &["0", "off", "1", "on"]),
+            Some("0" | "off")
+        )
+    });
+    *FULL
+}
+
 fn configured_trigger_intensity() -> super::ps5_trigger::Intensity {
     static INTENSITY: std::sync::LazyLock<super::ps5_trigger::Intensity> =
         std::sync::LazyLock::new(|| {
@@ -1015,6 +1029,13 @@ fn report(
             if triggers.left[0] != 0 {
                 r[common] |= 0x08;
                 r[common + 21..common + 32].copy_from_slice(&triggers.left);
+            }
+            if full_power() && r.len() > common + 36 {
+                // DS_OUTPUT_VALID_FLAG1_MOTOR_POWER_LEVEL (0x40); USB byte 37 /
+                // Bluetooth byte 39: trigger reduction (low nibble) and rumble
+                // reduction (high nibble), both 0: full power.
+                r[common + 1] |= 0x40;
+                r[common + 36] = 0;
             }
             if let Some([red, green, blue]) = lightbar
                 && r.len() > common + 46
@@ -2568,7 +2589,7 @@ mod tests {
     fn rumble_reports_put_the_motors_where_sony_reads_them() {
         let r = rumble_report(Sony::DualSense, false, 48, 0xFF00, 0x8000, Triggers::default());
         assert_eq!(r.len(), 48);
-        assert_eq!(&r[..5], &[0x02, 0x03, 0x00, 0x80, 0xFF]);
+        assert_eq!(&r[..5], &[0x02, 0x03, 0x40, 0x80, 0xFF]); // 0x40: full motor power
         let r = rumble_report(Sony::DualShock4, false, 32, 0x1000, 0x2000, Triggers::default());
         assert_eq!(r.len(), 32);
         assert_eq!(&r[..6], &[0x05, 0x01, 0x00, 0x00, 0x20, 0x10]);
@@ -2584,9 +2605,24 @@ mod tests {
             }
         }
         let r = rumble_report(Sony::DualSense, true, 547, 0xFFFF, 0, Triggers::default());
-        assert_eq!(&r[..7], &[0x31, 0x00, 0x10, 0x03, 0x00, 0x00, 0xFF]);
+        assert_eq!(&r[..7], &[0x31, 0x00, 0x10, 0x03, 0x40, 0x00, 0xFF]);
         let r = rumble_report(Sony::DualShock4, true, 547, 0xFFFF, 0, Triggers::default());
         assert_eq!(&r[..8], &[0x11, 0xC0, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF]);
+    }
+
+    #[test]
+    fn dualsense_reports_set_full_motor_power() {
+        let usb = rumble_report(Sony::DualSense, false, 48, 0, 0, Triggers::default());
+        assert_eq!(usb[2] & 0x40, 0x40);
+        assert_eq!(usb[37], 0);
+        let bt = rumble_report(Sony::DualSense, true, 78, 0, 0, Triggers::default());
+        assert_eq!(bt[4] & 0x40, 0x40);
+        assert_eq!(bt[39], 0);
+        let crc = crc32(&[&[0xA2], &bt[..74]]);
+        assert_eq!(&bt[74..78], &crc.to_le_bytes());
+        // DualShock 4 reports carry no such field.
+        let ds4 = rumble_report(Sony::DualShock4, false, 32, 0, 0, Triggers::default());
+        assert!(ds4.iter().skip(1).all(|&b| b == 0 || b == 0x01));
     }
 
     #[test]
