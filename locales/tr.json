@@ -144,7 +144,7 @@
         "look.start.fixed_by": "{0} ile sabitlendi: menü seçimi kullanılmaz.",
         "look.start.graphics_preset.about": "Geri alınabilir bir grafik profili uygular: Ultra Performance yükseltme ve iki kademe düşük doku ayrıntısı. Çözünürlük, kare oluşturma, bellek bütçeleri ve diğer ayarlar değişmez. Uygulamak veya önceki değerleri geri yüklemek için A tuşuna basın.",
         "look.start.graphics_preset.label": "Performans profili",
-        "look.start.haptics_gain.about": "USB DualSense PadHaptics aktüatörleri için canlı ses kazancı (dB). Varsayılan +8 dB’dir.",
+        "look.start.haptics_gain.about": "USB DualSense PadHaptics aktüatörleri için canlı ses kazancı (dB). Varsayılan +20 dB’dir.",
         "look.start.haptics_gain.label": "DualSense haptics kazancı",
         "look.start.invert_y.about": "Fareyi ileri itmek aşağı bakar.",
         "look.start.invert_y.label": "Fare Y eksenini ters çevir",

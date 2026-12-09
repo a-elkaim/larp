@@ -37,7 +37,8 @@ pub const HAPTICS_GAIN_DB: &[(&str, &str)] = &[
         ("0", "0 dB"), ("1", "+1 dB"), ("2", "+2 dB"), ("3", "+3 dB"), ("4", "+4 dB"),
         ("5", "+5 dB"), ("6", "+6 dB"), ("7", "+7 dB"), ("8", "+8 dB"), ("9", "+9 dB"),
         ("10", "+10 dB"), ("11", "+11 dB"), ("12", "+12 dB"), ("13", "+13 dB"), ("14", "+14 dB"),
-        ("15", "+15 dB"), ("16", "+16 dB"),
+        ("15", "+15 dB"), ("16", "+16 dB"), ("17", "+17 dB"), ("18", "+18 dB"), ("19", "+19 dB"),
+        ("20", "+20 dB"), ("21", "+21 dB"), ("22", "+22 dB"), ("23", "+23 dB"), ("24", "+24 dB"),
 ];
 /// The DualSense speaker's gain, a slider: -24 to +6 dB (0 by default).
 pub const DS_SPEAKER_GAIN_DB: &[(&str, &str)] = &[
@@ -337,7 +338,7 @@ pub(super) fn current(s: &State, i: usize) -> usize {
 pub(super) fn default_of(o: &Start) -> usize {
     let default = match o.key {
         "panel_scale" => "100",
-        "haptics_gain" => "8",
+        "haptics_gain" => "20",
         "ds_speaker_gain" => "0",
         _ => return 0,
     };
@@ -666,7 +667,7 @@ mod tests {
     /// and each starts (and resets) at its own default, not at the first.
     #[test]
     fn the_dualsense_gains_are_sliders_with_their_own_defaults() {
-        for (key, low, high, default) in [("haptics_gain", 0, 16, 8), ("ds_speaker_gain", -24, 6, 0)] {
+        for (key, low, high, default) in [("haptics_gain", 0, 24, 20), ("ds_speaker_gain", -24, 6, 0)] {
             let i = start(key).expect(key);
             assert!(slider(i), "{key}");
             let db: Vec<i32> = STARTS[i].values.iter().map(|v| v.0.parse().unwrap()).collect();

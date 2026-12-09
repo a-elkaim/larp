@@ -141,7 +141,7 @@
     "look.start.fixed_by": "Задано через {0}: выбор в меню не используется.",
     "look.start.graphics_preset.about": "Применяет обратимый пресет производительности: апскейл ультра-производ. и текстуры на 2 уровня ниже. Разрешение, генерация кадров и память не меняются. Нажмите A для применения или отката.",
     "look.start.graphics_preset.label": "Пресет производительности",
-    "look.start.haptics_gain.about": "Усиление вибромоторов (в дБ) для USB PadHaptics DualSense на лету. По умолчанию: +8 дБ.",
+    "look.start.haptics_gain.about": "Усиление вибромоторов (в дБ) для USB PadHaptics DualSense на лету. По умолчанию: +20 дБ.",
     "look.start.haptics_gain.label": "Усиление тактильной отдачи DualSense",
     "look.start.invert_y.about": "Движение мыши вперёд опускает камеру вниз.",
     "look.start.invert_y.label": "Инверсия оси Y мыши",
