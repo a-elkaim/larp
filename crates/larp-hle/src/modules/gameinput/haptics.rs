@@ -450,6 +450,7 @@ unsafe extern "system" fn output_step(group: usize) -> usize {
                     &RING_STATE,
                     &DESCRIBED,
                     "haptics: first PadHaptics frame",
+                    super::padcap::K_HAPTICS,
                 );
             } else if group != 0 && PAD_GROUP.load(Ordering::Relaxed) == group {
                 take(
@@ -457,6 +458,7 @@ unsafe extern "system" fn output_step(group: usize) -> usize {
                     &SPEAKER_RING,
                     &PAD_DESCRIBED,
                     "haptics: first Pad (speaker) frame",
+                    super::padcap::K_SPEAKER,
                 );
             }
         }
@@ -472,7 +474,13 @@ unsafe extern "system" fn output_step(group: usize) -> usize {
 ///
 /// # Safety
 /// `group` is one of the title's groups, during its output step.
-unsafe fn take(group: usize, ring: &Mutex<Option<Ring>>, described: &AtomicBool, what: &str) {
+unsafe fn take(
+    group: usize,
+    ring: &Mutex<Option<Ring>>,
+    described: &AtomicBool,
+    what: &str,
+    capture_kind: u16,
+) {
     // SAFETY: fields of the title's group; its buffers hold FRAME floats each.
     unsafe {
         let channels = std::ptr::read_volatile((group + GROUP_CHANNELS) as *const u32) as usize;
@@ -502,6 +510,7 @@ unsafe fn take(group: usize, ring: &Mutex<Option<Ring>>, described: &AtomicBool,
         if let Some(ring) = ring.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             ring.push(left, right);
         }
+        super::padcap::group_frame(capture_kind, left, right);
     }
 }
 
@@ -1698,6 +1707,7 @@ mod player {
                         out,
                     );
                     rumble.add(motors, channels, out);
+                    crate::modules::gameinput::padcap::sent(out, channels, got);
                     if float {
                         std::ptr::copy_nonoverlapping(out.as_ptr(), data.cast::<f32>(), out.len());
                     } else {
@@ -1748,6 +1758,7 @@ pub(super) fn install() {
     if INSTALLED.swap(true, Ordering::AcqRel) {
         return;
     }
+    super::padcap::init();
     let Some(base) = crate::runtime::main_image() else {
         return;
     };
