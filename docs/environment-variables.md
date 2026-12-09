@@ -65,6 +65,7 @@ Folder and file variables (`LARP_DATA_DIR`, `LARP_CACHE_DIR`, `LARP_GAME_DIR`, `
 | `LARP_DS_SPEAKER` | `0`/`off`, `1`/`on` | auto (on) | Plays the sounds the PS5 build plays on the pad speaker (effect route 6: phone ring and dial tones, police radio, …) on the DualSense's built-in speaker (channels 1–2 of the USB audio endpoint). `0` plays them on the TV instead. USB only: a Bluetooth DualSense exposes no audio endpoint. Also switchable live in `F10 → Controls`. |
 | `LARP_DS_POLICE_RADIO` | `0`/`off`, `1`/`on` | `1` (on) | Plays the police radio (on foot or in a vehicle) on the DualSense speaker, like the PS5 build's option. Off, or with the speaker off, it plays on the TV. Also switchable live in `F10 → Controls`. |
 | `LARP_DS_SPEAKER_GAIN_DB` | float dB | `0.0` | Gain in dB applied to the speaker stream (channels 1–2). Also adjustable live (`-24` to `+6 dB`, 1 dB steps) in `F10 → Controls`. |
+| `LARP_HAPTICS_PS5_LAYERS` | `0`, `1` | `1` | Plays the PS5 build's haptics layers (crash thump, car wheels and surfaces, boat water) while the DualSense's haptics play: sets the game's "pad haptics active" audio variable to 1 then, as the PS5 does with pad haptics on; otherwise (haptics off in F10, no pad, the player stopped) it stays 0 and the layers silent, as on Xbox. `0` keeps the Xbox behaviour always. |
 | `LARP_HAPTICS_LOG` | `0`, `1` | `0` | Logs `PadHaptics` mixer frame rates, drops, and peak levels every 5 seconds. |
 | `LARP_PAD_EFFECTS_LOG` | `0`, `1` | `0` | Logs PS5 R2 vehicle throttle notch state transitions. |
 

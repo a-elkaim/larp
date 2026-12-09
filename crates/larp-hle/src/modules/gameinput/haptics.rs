@@ -128,6 +128,27 @@ const ROUTE_REWRITE_NEXT: usize = 0x4de_67b8;
 const ROUTE6_BRANCH: usize = 0x4de_6bc0;
 const ROUTE6_BRANCH_BYTES: [u8; 6] = [0x0f, 0x84, 0xf6, 0x03, 0x00, 0x00];
 const NOP6: [u8; 6] = [0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00];
+/// The PS5's haptics layers (`LARP_HAPTICS_PS5_LAYERS`, default on). Each
+/// frame the category update (`0x14043b7d0`) sets the global audio variable
+/// `0x78271aca` (`GlobalVariableList`) to 1.0 when the manager says pad
+/// haptics are active (vtable +0x40), else 0: true on PS5, false on the Xbox
+/// manager. 22 "if" sounds (type 28: `var >= 1.0 ? a : b`) and 17 variable
+/// curves read it, under COLLISIONS (the crash thump), the vehicles' wheel
+/// and surface sounds and VEHICLES_BOATS_WATER; with 0 the Xbox plays their
+/// `b`, the same layer at -100 dB. While the DualSense's haptics play (the
+/// player runs and the haptics setting is on), we make the `jne` after the
+/// check a `jmp` to the 1.0 load, so the Xbox build plays the PS5's layers;
+/// otherwise the site is the title's own (0, the Xbox's layers), as the PS5
+/// sets it only with pad haptics on.
+const PS5_LAYERS_GATE: usize = 0x43_b9e0;
+const PS5_LAYERS_GATE_BYTES: [u8; 2] = [0x75, 0x06];
+const PS5_LAYERS_GATE_PATCH: [u8; 2] = [0xeb, 0x06];
+/// The checked gate's address (0: not available or turned off).
+static PS5_LAYERS_AT: AtomicUsize = AtomicUsize::new(0);
+/// Whether the gate is patched now; the lock orders the writes, the flag
+/// lets the player's loop skip the lock when nothing changed.
+static PS5_LAYERS_ON: Mutex<bool> = Mutex::new(false);
+static PS5_LAYERS_PATCHED: AtomicBool = AtomicBool::new(false);
 /// The police radio on the pad speaker (`LARP_DS_POLICE_RADIO`, F10). On
 /// PS5 the police radio emitter (Xbox `0xb99f80`; owned by a ped or a
 /// vehicle, and heard by the player on foot or in the vehicle) makes its
@@ -955,6 +976,7 @@ pub(super) fn set_live_mode(mode: &str) -> bool {
         }
     }
     refresh_route_six();
+    sync_ps5_layers();
     true
 }
 
@@ -965,6 +987,7 @@ pub(super) fn stop() {
     STOPPING.store(true, Ordering::Release);
     ACTIVE.store(false, Ordering::Release);
     refresh_route_six();
+    sync_ps5_layers();
     clear_rings();
     wake_player();
 }
@@ -1091,6 +1114,25 @@ pub(super) unsafe fn apply_asked(base: usize, size: usize) {
             "haptics: the pad speaker is not hooked (another build?); its sounds stay on the TV"
         );
     }
+    let ps5_layers = std::env::var("LARP_HAPTICS_PS5_LAYERS").ok();
+    if ps5_layers.as_deref().map(str::trim) == Some("0") {
+        tracing::info!("haptics: PS5 haptics layers off (LARP_HAPTICS_PS5_LAYERS=0)");
+    } else if PS5_LAYERS_GATE + PS5_LAYERS_GATE_BYTES.len() <= size
+        // SAFETY: inside the mapped image (checked first).
+        && unsafe {
+            std::slice::from_raw_parts(
+                (base + PS5_LAYERS_GATE) as *const u8,
+                PS5_LAYERS_GATE_BYTES.len(),
+            )
+        } == PS5_LAYERS_GATE_BYTES
+    {
+        PS5_LAYERS_AT.store(base + PS5_LAYERS_GATE, Ordering::Release);
+        tracing::info!(
+            "haptics: PS5 haptics layers follow the DualSense haptics (global audio variable 0x78271aca = 1 while they play, as on PS5)"
+        );
+    } else {
+        tracing::warn!("haptics: the PS5 haptics layers are not enabled (another build?)");
+    }
     HOOKED.store(true, Ordering::Release);
     if setting == HapticsSetting::ForceOn || super::playstation::present() {
         start_player();
@@ -1156,6 +1198,46 @@ unsafe fn write_image(at: usize, bytes: &[u8]) -> bool {
         VirtualProtect(at as *const _, bytes.len(), old, &mut old);
     }
     true
+}
+
+/// Patches the PS5 layers' gate while the DualSense's haptics play, and
+/// puts the title's bytes back when they stop (see [`PS5_LAYERS_GATE`]).
+/// Writes only on a change; a 2-byte write the title reads as either form.
+pub(super) fn sync_ps5_layers() {
+    let at = PS5_LAYERS_AT.load(Ordering::Acquire);
+    if at == 0 {
+        return;
+    }
+    let want = ACTIVE.load(Ordering::Acquire)
+        && PLAYING.load(Ordering::Acquire)
+        && !LIVE_DISABLED.load(Ordering::Acquire)
+        && !STOPPING.load(Ordering::Acquire);
+    if PS5_LAYERS_PATCHED.load(Ordering::Acquire) == want {
+        return;
+    }
+    let mut on = super::lock(&PS5_LAYERS_ON);
+    if *on == want {
+        return;
+    }
+    let bytes = if want {
+        &PS5_LAYERS_GATE_PATCH
+    } else {
+        &PS5_LAYERS_GATE_BYTES
+    };
+    // SAFETY: the gate checked at install, in the mapped image.
+    if unsafe { write_image(at, bytes) } {
+        *on = want;
+        PS5_LAYERS_PATCHED.store(want, Ordering::Release);
+        tracing::info!(
+            on = want,
+            "haptics: PS5 haptics layers {}",
+            if want {
+                "on (DualSense haptics playing)"
+            } else {
+                "off (no DualSense haptics)"
+            }
+        );
+    }
 }
 
 /// Sends route 6 to the `Pad` group (see the module header): points
@@ -1515,6 +1597,7 @@ mod player {
                 fn drop(&mut self) {
                     PLAYING.store(false, Ordering::Release);
                     super::refresh_route_six();
+                    super::sync_ps5_layers();
                 }
             }
             PLAYING.store(true, Ordering::Release);
@@ -1550,8 +1633,10 @@ mod player {
             let mut quiet = 0u32;
             while !STOPPING.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(3));
-                // Live toggles (F10) change who gets route 6.
+                // Live toggles (F10) change who gets route 6, and whether
+                // the PS5's haptics layers play.
                 super::refresh_route_six();
+                super::sync_ps5_layers();
                 if STOPPING.load(Ordering::Acquire) {
                     break;
                 }
