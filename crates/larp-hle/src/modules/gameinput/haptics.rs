@@ -41,9 +41,10 @@
 //! Gain: the title's audio settings give haptics +14 dB on PC with a PS5
 //! controller (`Haptics_PC_With_PS5_Controller_Gain`, our case: Windows
 //! audio to the controller) and +20 dB on the PS5 (`Haptics_PS5_Gain`); the
-//! Xbox build applies neither. The default is +8 dB: in play the group peaks
-//! around -5 dBFS, so +14 clips the loudest events, and +8 felt right on a
-//! wired pad. `LARP_HAPTICS_GAIN_DB` overrides it. `LARP_HAPTICS_LOG=1`
+//! Xbox build applies neither. The default is +20 dB: captures of the same
+//! menu moves on both consoles give the PS5's haptics port exactly the Xbox
+//! group x 10 (+20.0 dB), clamped to full scale; gun shots match at +20 dB
+//! too. `LARP_HAPTICS_GAIN_DB` overrides it. `LARP_HAPTICS_LOG=1`
 //! logs the groups' state once, the levels and frame counts every few
 //! seconds, and the start, level and end of each sound on the pad speaker:
 //! 500-ms windows whose peak is at or above `LARP_HAPTICS_LEVEL_DB`
@@ -170,7 +171,7 @@ const RATE: u32 = 48_000;
 const RING: usize = 4096;
 /// Most frames kept waiting for the player (~43 ms).
 const BACKLOG: usize = 2048;
-const DEFAULT_GAIN_DB: f32 = 8.0;
+const DEFAULT_GAIN_DB: f32 = 20.0;
 
 /// The rumble played on the actuators (see [`RumbleSynth`]): the heavy
 /// motor's wave (left actuator) and the light one's (right), in Hz, and the
@@ -401,7 +402,7 @@ fn gain_from_env() -> f32 {
 }
 
 /// Linear gain for the pad's speaker channels. Default unity: the submix
-/// already peaks near -5 dBFS, so the actuator default (+8 dB) would clip the
+/// already peaks near -5 dBFS, so the actuator default (+20 dB) would clip the
 /// loudest events on the speaker.
 fn speaker_gain_from_env() -> f32 {
     let db = std::env::var("LARP_DS_SPEAKER_GAIN_DB")
@@ -1656,6 +1657,9 @@ mod player {
                         mixer_frames_per_s = stats.0 as f32 / secs,
                         dropped = stats.1,
                         peak_db = 20.0 * stats.2.max(1e-9).log10(),
+                        gain_db = 20.0 * f32::from_bits(GAIN.load(Ordering::Relaxed)).log10(),
+                        peak_after_gain_db = 20.0 * stats.2.max(1e-9).log10()
+                            + 20.0 * f32::from_bits(GAIN.load(Ordering::Relaxed)).log10(),
                         speaker_frames_per_s = speaker_stats.0 as f32 / secs,
                         speaker_peak_db = 20.0 * speaker_stats.2.max(1e-9).log10(),
                         route6_lookups = ROUTED.swap(0, Ordering::Relaxed),

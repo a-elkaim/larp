@@ -147,7 +147,7 @@
         "look.start.fixed_by": "Definido por {0}: a escolha do menu não é usada.",
         "look.start.graphics_preset.about": "Aplica um perfil gráfico reversível: upscaling Ultra Performance e texturas dois níveis abaixo. Resolução, geração de quadros, limites de memória e outras configurações permanecem inalterados. Pressione A para aplicar ou restaurar os valores anteriores.",
         "look.start.graphics_preset.label": "Perfil de desempenho",
-        "look.start.haptics_gain.about": "Ganho ao vivo (em dB) para a háptica USB PadHaptics do DualSense. Padrão +8 dB.",
+        "look.start.haptics_gain.about": "Ganho ao vivo (em dB) para a háptica USB PadHaptics do DualSense. Padrão +20 dB.",
         "look.start.haptics_gain.label": "Ganho háptico DualSense",
         "look.start.invert_y.about": "Mover o mouse para frente olha para baixo.",
         "look.start.invert_y.label": "Inverter eixo Y do mouse",

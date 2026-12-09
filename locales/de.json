@@ -151,7 +151,7 @@
         "look.start.fixed_by": "Durch {0} festgelegt: die Wahl im Menü wird nicht verwendet.",
         "look.start.graphics_preset.about": "Wendet ein umkehrbares Grafikprofil an: Upscaling-Modus Ultra Performance und Texturdetails zwei Stufen niedriger. Auflösung, Frame Generation, Speicherbudgets und andere Einstellungen bleiben unverändert. A wendet an oder stellt die vorherigen Werte wieder her.",
         "look.start.graphics_preset.label": "Leistungsprofil",
-        "look.start.haptics_gain.about": "Sofortige Verstärkung (in dB) für USB-DualSense-PadHaptics. Standard ist +8 dB.",
+        "look.start.haptics_gain.about": "Sofortige Verstärkung (in dB) für USB-DualSense-PadHaptics. Standard ist +20 dB.",
         "look.start.haptics_gain.label": "DualSense-Haptik-Pegel",
         "look.start.invert_y.about": "Maus nach vorn bewegen blickt nach unten.",
         "look.start.invert_y.label": "Maus-Y-Achse umkehren",

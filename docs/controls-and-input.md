@@ -108,7 +108,7 @@ Enhanced `larp.exe` includes **native HID support** over **both USB and Bluetoot
 5. **Optional Customization** (live in **`F10 → Controls → Pad`**, or via `Larp\bin\launch.ps1`):
    - **DualSense trigger intensity** (`LARP_DS_TRIGGER_STRENGTH`): scale adaptive trigger strength live between `Strong` (default), `Medium`, `Weak`, or `Off`
    - **DualSense light bar** (`LARP_DS_LIGHTBAR`): switch live between `Dynamic (game)`, `Off`, `Blue`, `Red`, `Amber`, `Magenta`, `White` (or set any `#RRGGBB` hex color in env)
-   - **DualSense USB haptics & gain** (`LARP_DS_HAPTICS`, `LARP_HAPTICS_GAIN_DB`): toggle USB actuator haptics and set the gain with a slider (`0` to `+16 dB`, default `+8 dB`)
+   - **DualSense USB haptics & gain** (`LARP_DS_HAPTICS`, `LARP_HAPTICS_GAIN_DB`): toggle USB actuator haptics and set the gain with a slider (`0` to `+24 dB`, default `+20 dB`, the PS5's gain)
    - **DualSense speaker, police radio & volume** (`LARP_DS_SPEAKER`, `LARP_DS_POLICE_RADIO`, `LARP_DS_SPEAKER_GAIN_DB`): switch the speaker and the police radio on it, and set the speaker's volume with a slider (`-24` to `+6 dB`, default 0 dB)
    - `$env:LARP_DS_TRIGGER_RUMBLE = 'wall'` (use rigid wall instead of 28–80 Hz vibration for scalar trigger rumble fallback)
    - `$env:LARP_PROMPTS = 'xbox'` (if you prefer Xbox ABXY icons on a PlayStation pad)

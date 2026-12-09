@@ -147,7 +147,7 @@
         "look.start.fixed_by": "Ustawione przez {0}: wybór z menu nie jest używany.",
         "look.start.graphics_preset.about": "Włącza odwracalny profil grafiki: skalowanie w trybie ultra wydajności i tekstury o dwa poziomy niżej. Nie zmienia rozdzielczości, generowania klatek, budżetów pamięci ani innych ustawień. Naciśnij A, aby zastosować profil lub przywrócić poprzednie wartości.",
         "look.start.graphics_preset.label": "Profil wydajności",
-        "look.start.haptics_gain.about": "Wzmocnienie na żywo (w dB) dla haptyki USB PadHaptics w DualSense. Domyślnie +8 dB.",
+        "look.start.haptics_gain.about": "Wzmocnienie na żywo (w dB) dla haptyki USB PadHaptics w DualSense. Domyślnie +20 dB.",
         "look.start.haptics_gain.label": "Wzmocnienie haptyki DualSense",
         "look.start.invert_y.about": "Ruch myszy do przodu kieruje widok w dół.",
         "look.start.invert_y.label": "Odwróć oś Y myszy",

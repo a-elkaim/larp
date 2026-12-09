@@ -151,7 +151,7 @@
         "look.start.fixed_by": "已由 {0} 固定：不使用菜单中的选择。",
         "look.start.graphics_preset.about": "应用可撤销的图形性能预设：超高性能缩放，并将纹理细节降低两级。不会更改分辨率、帧生成、显存预算或其他设置。按 A 应用预设或恢复之前的数值。",
         "look.start.graphics_preset.label": "性能预设",
-        "look.start.haptics_gain.about": "DualSense USB PadHaptics 致动器的实时增益（dB）。默认 +8 dB。",
+        "look.start.haptics_gain.about": "DualSense USB PadHaptics 致动器的实时增益（dB）。默认 +20 dB。",
         "look.start.haptics_gain.label": "DualSense 触觉增益",
         "look.start.invert_y.about": "向前移动鼠标会向下看。",
         "look.start.invert_y.label": "反转鼠标 Y 轴",
