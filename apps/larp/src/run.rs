@@ -876,10 +876,10 @@ fn auto_prompt_style() -> Option<larp_game::prompts::Style> {
 
 /// What `LARP_PROMPTS=auto` shows under `LARP_CONTROLS=auto` for the last
 /// device used: key caps for the keyboard and mouse, PlayStation symbols for
-/// a native DualSense/DS4, and for another pad (XInput or SDL, which do not
-/// say what it is) PlayStation symbols when a PlayStation pad was there at
-/// start, else the stock Xbox prompts (`None`). `at_start` until anything is
-/// used.
+/// a DualSense/DS4 (read over native HID, or by SDL, which tells its type),
+/// and for another pad (XInput, which does not say what it is) PlayStation
+/// symbols when a PlayStation pad was there at start, else the stock Xbox
+/// prompts (`None`). `at_start` until anything is used.
 fn follow_last_input(
     last: Option<larp_hle::modules::gameinput::LastInput>,
     at_start: Option<larp_game::prompts::Style>,

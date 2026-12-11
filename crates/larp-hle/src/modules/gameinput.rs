@@ -295,9 +295,10 @@ impl PadState {
 pub enum LastInput {
     /// A key, a mouse button or a mouse movement.
     KeyboardMouse,
-    /// A host pad read through XInput or SDL, which do not say what it is.
+    /// A host pad read through XInput, which does not say what it is, or an
+    /// SDL pad that is not a PlayStation one.
     Pad,
-    /// A DualSense or DualShock 4 read over native HID.
+    /// A DualSense or DualShock 4, read over native HID or by SDL.
     PlayStationPad,
 }
 
@@ -446,7 +447,7 @@ struct Packets {
 impl Packets {
     /// A read of `slot`: its packet number (a count of the host state's
     /// changes), what is down (in [`Packets::down`]'s layout), its state.
-    fn read(&mut self, slot: usize, packet: u32, down: u32, pad: &PadState) {
+    fn read(&mut self, slot: usize, packet: u32, down: u32, pad: &PadState, input: LastInput) {
         let steps = self.packet[slot].map_or(0, |before| packet.wrapping_sub(before));
         if self.packet[slot] != Some(packet) {
             self.packet[slot] = Some(packet);
@@ -468,7 +469,7 @@ impl Packets {
         }
         observe_host_pad(slot, pad);
         if pad.pressed() {
-            note_input(LastInput::Pad);
+            note_input(input);
             mouse::note_pad_activity();
         }
         if !HOST_PAD_USED.load(Ordering::Relaxed) && pad.pressed() {
@@ -2039,7 +2040,7 @@ mod host {
                     | (u32::from(state.Gamepad.bLeftTrigger >= TRIGGER_DOWN) << 16)
                     | (u32::from(state.Gamepad.bRightTrigger >= TRIGGER_DOWN) << 17);
                 let pad = convert(&state.Gamepad);
-                self.packets.read(slot, state.dwPacketNumber, down, &pad);
+                self.packets.read(slot, state.dwPacketNumber, down, &pad, LastInput::Pad);
                 return Some(pad);
             }
             if let Some((ps_id, ps_pad)) = super::playstation::hid_for_slot(slot, &self.ps_cache, |i| {
