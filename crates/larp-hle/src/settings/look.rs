@@ -2254,12 +2254,12 @@ pub(super) mod tests {
         let Some(path) = std::env::var_os("LARP_MENU_SHOT") else { return };
         let mut v = sample(false);
         // `LARP_MENU_SHOT_PAD=xbox|playstation`: the pad's buttons at the foot.
-        if let Ok(pad) = std::env::var("LARP_MENU_SHOT_PAD") {
+        if let Some(pad) = larp_core::switch::word("LARP_MENU_SHOT_PAD", &["xbox", "playstation"]) {
             v.pad = true;
             v.playstation = pad == "playstation";
         }
         // `LARP_MENU_SHOT_SLIDER`: two slider rows, one of them picked.
-        if std::env::var_os("LARP_MENU_SHOT_SLIDER").is_some() {
+        if larp_core::switch::on("LARP_MENU_SHOT_SLIDER") {
             for (label, at, picked) in [("DUALSENSE SPEAKER VOLUME", 24, false), ("DUALSENSE HAPTICS GAIN", 8, true)] {
                 let values: Vec<String> = (0..=30).map(|d| format!("{d} dB")).collect();
                 v.lines.push(Line::Row {

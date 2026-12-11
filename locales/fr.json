@@ -140,7 +140,7 @@
         "look.start.ds_speaker.about": "Diffuse sur le haut-parleur de la DualSense les sons que la version PS5 y joue (téléphone, radio de la police, …) (USB uniquement). Désactivé : ils passent sur la TV. S’applique immédiatement.",
         "look.start.ds_speaker.label": "Haut-parleur DualSense",
         "look.start.ds_speaker_gain.about": "Volume de tout ce que joue le haut-parleur de la DualSense (téléphone, radio de police, …), en dB. 0 dB par défaut ; au-delà, les sons les plus forts peuvent saturer. Appliqué immédiatement.",
-        "look.start.ds_speaker_gain.label": "Volume du haut-parleur DualSense",
+        "look.start.ds_speaker_gain.label": "Volume haut-parleur DualSense",
         "look.start.ds_trigger_strength.about": "Ajuste en direct l’intensité des gâchettes adaptatives DualSense (Forte, Moyenne, Faible ou Désactivé).",
         "look.start.ds_trigger_strength.label": "Intensité des gâchettes DualSense",
         "look.start.ds_triggers.about": "Envoie les effets et vibrations de gâchettes du jeu à une DualSense.",

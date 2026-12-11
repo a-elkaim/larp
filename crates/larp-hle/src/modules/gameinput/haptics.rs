@@ -777,13 +777,9 @@ fn radio_on() -> bool {
     RADIO.load(Ordering::Relaxed) && speaker_live()
 }
 
-/// `LARP_DS_POLICE_RADIO` / the F10 row: on unless `0`/`off`/`false`/`no`.
+/// `LARP_DS_POLICE_RADIO` / the F10 row: a default-on switch.
 fn parse_radio(raw: &str) -> bool {
-    let v = raw.trim();
-    !(v == "0"
-        || v.eq_ignore_ascii_case("off")
-        || v.eq_ignore_ascii_case("false")
-        || v.eq_ignore_ascii_case("no"))
+    larp_core::switch::on_unless_off_in("LARP_DS_POLICE_RADIO", Some(std::ffi::OsStr::new(raw)))
 }
 
 /// Turns the police radio on the pad speaker on or off (F10, at once). The
@@ -1114,9 +1110,8 @@ pub(super) unsafe fn apply_asked(base: usize, size: usize) {
             "haptics: the pad speaker is not hooked (another build?); its sounds stay on the TV"
         );
     }
-    let ps5_layers = std::env::var("LARP_HAPTICS_PS5_LAYERS").ok();
-    if ps5_layers.as_deref().map(str::trim) == Some("0") {
-        tracing::info!("haptics: PS5 haptics layers off (LARP_HAPTICS_PS5_LAYERS=0)");
+    if !larp_core::switch::on_unless_off("LARP_HAPTICS_PS5_LAYERS") {
+        tracing::info!("haptics: PS5 haptics layers off (LARP_HAPTICS_PS5_LAYERS)");
     } else if PS5_LAYERS_GATE + PS5_LAYERS_GATE_BYTES.len() <= size
         // SAFETY: inside the mapped image (checked first).
         && unsafe {
@@ -1368,7 +1363,7 @@ unsafe fn hook_pad_speaker(base: usize, size: usize) -> bool {
     let mut update_jump = [0xe9, 0, 0, 0, 0];
     update_jump[1..].copy_from_slice(&update_rel.to_le_bytes());
     RADIO.store(
-        parse_radio(&std::env::var("LARP_DS_POLICE_RADIO").unwrap_or_default()),
+        larp_core::switch::on_unless_off("LARP_DS_POLICE_RADIO"),
         Ordering::Relaxed,
     );
     // `jmp stub` and a 4-byte `nop` over the 9-byte store.
